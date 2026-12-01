@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
+import { HashRouter, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Search,
@@ -44,7 +45,7 @@ export const AIRTABLE_CONFIG = {
   TABLE_ID: "tblZ6RekQAxXCv4zP",
   API_URL: "https://api.airtable.com/v0/appOesONGuXYSN08p/tblZ6RekQAxXCv4zP",
   // Isi dengan PAT baru setelah token lama di-revoke/dirotasi.
-  API_KEY: "patxUZpDtKsIypQc2.7eadd47f151e95f802d60c4dae80c66eb7ab712b855c01f713b9bb1978675aee",
+  API_KEY: "PASTE_NEW_AIRTABLE_PAT_HERE",
 };
 
 // ============================================================================
@@ -731,8 +732,8 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const { toastMessage } = useCart();
 
   return (
-    <div className="h-screen w-full overflow-hidden bg-[#E9ECEF] text-[#212121] antialiased selection:bg-[#00AA5B]/20">
-      <div className="relative mx-auto flex h-full w-full max-w-[430px] flex-col overflow-hidden bg-[#F3F4F5] shadow-[0_0_24px_rgba(0,0,0,0.06)]">
+    <div className="h-full min-h-0 w-full overflow-hidden bg-[#E9ECEF] text-[#212121] antialiased selection:bg-[#00AA5B]/20">
+      <div className="relative mx-auto flex h-full min-h-0 w-full max-w-[500px] flex-col overflow-hidden bg-[#F3F4F5] shadow-[0_0_24px_rgba(0,0,0,0.06)]">
         <ToastBanner message={toastMessage} />
         {children}
       </div>
@@ -2345,8 +2346,127 @@ function CheckoutPage({
 }
 
 // ============================================================================
-// 11. MAIN APPLICATION & HASH/HISTORY ROUTER (src/App.tsx)
-// ============================================================================
+/** Route components powered by React Router's HashRouter for GitHub Pages. */
+function ProductRoute({
+  products,
+  loading,
+  loadingMore,
+  error,
+  hasMore,
+  refetch,
+  loadMore,
+}: {
+  products: Product[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  hasMore: boolean;
+  refetch: () => void;
+  loadMore: () => void;
+}) {
+  const { slug } = useParams();
+  const navigate = useNavigate();
+
+  return (
+    <AppLayout>
+      <ProductDetailPage
+        products={products}
+        selectedProductId={slug ? decodeURIComponent(slug) : null}
+        onSelectProductId={(id) => navigate(`/${encodeURIComponent(id)}`)}
+        loading={loading}
+        loadingMore={loadingMore}
+        error={error}
+        hasMore={hasMore}
+        onLoadMore={loadMore}
+        onRetry={refetch}
+        onNavigateToCheckout={() => navigate("/checkout")}
+      />
+    </AppLayout>
+  );
+}
+
+function AdminPage({ products, loading }: { products: Product[]; loading: boolean }) {
+  const navigate = useNavigate();
+
+  return (
+    <AppLayout>
+      <PageHeader
+        title="Seller Center"
+        rightContent={
+          <button
+            type="button"
+            onClick={() => navigate(products[0] ? `/${encodeURIComponent(products[0].productId)}` : "/")}
+            className="rounded-lg px-3 py-2 text-xs font-semibold text-[#00AA5B]"
+          >
+            Lihat Toko
+          </button>
+        }
+      />
+      <main className="min-h-0 flex-1 overflow-y-auto p-4">
+        <section className="mb-4 rounded-xl bg-[#03AC0E] p-4 text-white">
+          <p className="text-xs font-medium text-white/80">Tokopedia Seller</p>
+          <h2 className="mt-1 text-xl font-bold">Dashboard Admin</h2>
+          <p className="mt-1 text-xs text-white/90">Ringkasan katalog produk yang terhubung ke Airtable.</p>
+        </section>
+        <section className="mb-4 grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+            <p className="text-xs text-[#757575]">Total Produk</p>
+            <p className="mt-1 text-2xl font-bold text-[#212121]">{loading ? "…" : products.length}</p>
+          </div>
+          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+            <p className="text-xs text-[#757575]">Status Katalog</p>
+            <p className="mt-1 text-sm font-bold text-[#03AC0E]">{loading ? "Memuat" : "Terhubung"}</p>
+          </div>
+        </section>
+        <section className="rounded-xl border border-[#E5E7EB] bg-white p-4">
+          <h3 className="mb-3 text-sm font-bold text-[#212121]">Daftar Produk</h3>
+          {loading ? (
+            <p className="text-sm text-[#757575]">Memuat data produk…</p>
+          ) : products.length === 0 ? (
+            <p className="text-sm text-[#757575]">Belum ada produk pada katalog.</p>
+          ) : (
+            <div className="divide-y divide-[#EEEEEE]">
+              {products.map((product) => (
+                <button
+                  key={product.recordId}
+                  type="button"
+                  onClick={() => navigate(`/${encodeURIComponent(product.productId)}`)}
+                  className="flex w-full items-center justify-between gap-3 py-3 text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-[#212121]">{product.title}</span>
+                    <span className="mt-1 block text-xs text-[#757575]">{product.productId}</span>
+                  </span>
+                  <span className="shrink-0 text-xs font-bold text-[#03AC0E]">{formatIDR(product.price)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </AppLayout>
+  );
+}
+
+function NotFoundPage() {
+  const navigate = useNavigate();
+
+  return (
+    <AppLayout>
+      <main className="flex min-h-0 flex-1 flex-col items-center justify-center bg-white p-6 text-center">
+        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#E8F8E9] text-[#03AC0E]">
+          <Package className="h-8 w-8" />
+        </div>
+        <h1 className="text-lg font-bold text-[#212121]">Halaman Tidak Ditemukan</h1>
+        <p className="mt-2 max-w-xs text-sm text-[#757575]">Alamat yang Anda buka tidak tersedia atau produk tidak ditemukan.</p>
+        <PrimaryButton onClick={() => navigate("/")} className="mt-5">
+          Kembali
+        </PrimaryButton>
+      </main>
+    </AppLayout>
+  );
+}
+
 function TokopediaCommerceApp() {
   const {
     products,
@@ -2357,118 +2477,53 @@ function TokopediaCommerceApp() {
     refetch,
     loadMore,
   } = useProducts();
+  const { checkoutItem } = useCart();
+  const navigate = useNavigate();
 
-  // Sinkronisasi route berbasis hash/path (/product/:productId dan /checkout)
-  // Menggunakan state + hash URL agar kompatibel sepenuhnya dengan sandboxed iframe maupun browser langsung.
-  const parseRouteFromLocation = useCallback((): {
-    page: "product" | "checkout";
-    productId: string | null;
-  } => {
-    const hash = window.location.hash.replace(/^#/, "");
-    const path = hash || window.location.pathname;
-
-    if (path.startsWith("/checkout")) {
-      return { page: "checkout", productId: null };
-    }
-    const productMatch = path.match(/^\/product\/([^/?#]+)/);
-    if (productMatch && productMatch[1]) {
-      return {
-        page: "product",
-        productId: decodeURIComponent(productMatch[1]),
-      };
-    }
-    return { page: "product", productId: null };
-  }, []);
-
-  const [route, setRoute] = useState<{
-    page: "product" | "checkout";
-    productId: string | null;
-  }>(() => parseRouteFromLocation());
-
-  useEffect(() => {
-    const handleHashChange = () => {
-      setRoute(parseRouteFromLocation());
-    };
-    window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [parseRouteFromLocation]);
-
-  // Sinkronkan URL hash saat produk pertama berhasil dimuat dari Airtable
-  useEffect(() => {
-    if (
-      route.page === "product" &&
-      !route.productId &&
-      products.length > 0
-    ) {
-      const firstId = products[0].productId;
-      setRoute({ page: "product", productId: firstId });
-      try {
-        window.history.replaceState(
-          null,
-          "",
-          `#/product/${encodeURIComponent(firstId)}`
-        );
-      } catch {
-        // Abaikan jika history API dibatasi sandbox
-      }
-    }
-  }, [products, route.page, route.productId]);
-
-  const navigateToProduct = useCallback(
-    (productId?: string) => {
-      const targetId =
-        productId || route.productId || products[0]?.productId || null;
-      setRoute({ page: "product", productId: targetId });
-      if (targetId) {
-        try {
-          window.location.hash = `/product/${encodeURIComponent(targetId)}`;
-        } catch {
-          // Fallback state-only
-        }
-      }
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    },
-    [route.productId, products]
-  );
-
-  const navigateToCheckout = useCallback(() => {
-    setRoute((prev) => ({ page: "checkout", productId: prev.productId }));
-    try {
-      window.location.hash = "/checkout";
-    } catch {
-      // Fallback state-only
-    }
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+  const returnToProduct = () => {
+    const productId = checkoutItem?.product.productId || products[0]?.productId;
+    navigate(productId ? `/${encodeURIComponent(productId)}` : "/", { replace: true });
+  };
 
   return (
-    <AppLayout>
-      {route.page === "checkout" ? (
-        <CheckoutPage
-          onBackToProduct={() => navigateToProduct(route.productId || undefined)}
-        />
-      ) : (
-        <ProductDetailPage
-          products={products}
-          selectedProductId={route.productId}
-          onSelectProductId={(id) => navigateToProduct(id)}
-          loading={loading}
-          loadingMore={loadingMore}
-          error={error}
-          hasMore={hasMore}
-          onLoadMore={loadMore}
-          onRetry={refetch}
-          onNavigateToCheckout={navigateToCheckout}
-        />
-      )}
-    </AppLayout>
+    <Routes>
+      <Route
+        path="/checkout"
+        element={
+          <AppLayout>
+            <CheckoutPage onBackToProduct={returnToProduct} />
+          </AppLayout>
+        }
+      />
+      <Route
+        path="/admin"
+        element={<AdminPage products={products} loading={loading} />}
+      />
+      <Route
+        path="/:slug"
+        element={
+          <ProductRoute
+            products={products}
+            loading={loading}
+            loadingMore={loadingMore}
+            error={error}
+            hasMore={hasMore}
+            refetch={refetch}
+            loadMore={loadMore}
+          />
+        }
+      />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   );
 }
 
 export default function App() {
   return (
-    <CartProvider>
-      <TokopediaCommerceApp />
-    </CartProvider>
+    <HashRouter>
+      <CartProvider>
+        <TokopediaCommerceApp />
+      </CartProvider>
+    </HashRouter>
   );
 }
