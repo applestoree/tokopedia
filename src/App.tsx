@@ -35,6 +35,8 @@ import {
   Sparkles,
   ShieldCheck,
   RefreshCw,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 
 // ============================================================================
@@ -305,6 +307,57 @@ export async function getProducts(offset?: string): Promise<{
 
 export async function getNextProductsPage(offset: string) {
   return getProducts(offset);
+}
+
+export interface ProductWriteInput {
+  id: string; title: string; description: string; rich_text_description: string;
+  price: number; images: string; shop_name: string; shop_city: string;
+  shop_image: string; tokopedia_url: string;
+}
+function toAirtableFields(input: ProductWriteInput) {
+  return {
+    id: input.id.trim(), title: input.title.trim(), description: input.description,
+    rich_text_description: input.rich_text_description, price: Number(input.price) || 0,
+    images: input.images.trim(), shop_name: input.shop_name.trim(),
+    shop_city: input.shop_city.trim(), shop_image: input.shop_image.trim(),
+    tokopedia_url: input.tokopedia_url.trim(),
+  };
+}
+function airtableWriteHeaders() {
+  return { Authorization: `Bearer ${AIRTABLE_CONFIG.API_KEY}`, "Content-Type": "application/json" };
+}
+export async function getAllProducts(): Promise<Product[]> {
+  const all: Product[] = [];
+  let offset: string | undefined;
+  do {
+    const page = await getProducts(offset);
+    all.push(...page.products);
+    offset = page.offset;
+  } while (offset);
+  return all;
+}
+export async function createProduct(input: ProductWriteInput): Promise<Product> {
+  const response = await fetch(AIRTABLE_CONFIG.API_URL, {
+    method: "POST", headers: airtableWriteHeaders(),
+    body: JSON.stringify({ records: [{ fields: toAirtableFields(input) }] }),
+  });
+  if (!response.ok) throw new Error(`Gagal menambahkan produk (HTTP ${response.status}): ${await response.text()}`);
+  const data = await response.json();
+  return mapAirtableRecordToProduct(data.records[0]);
+}
+export async function updateProduct(recordId: string, input: ProductWriteInput): Promise<Product> {
+  const response = await fetch(`${AIRTABLE_CONFIG.API_URL}/${encodeURIComponent(recordId)}`, {
+    method: "PATCH", headers: airtableWriteHeaders(),
+    body: JSON.stringify({ fields: toAirtableFields(input) }),
+  });
+  if (!response.ok) throw new Error(`Gagal memperbarui produk (HTTP ${response.status}): ${await response.text()}`);
+  return mapAirtableRecordToProduct(await response.json());
+}
+export async function deleteProduct(recordId: string): Promise<void> {
+  const response = await fetch(`${AIRTABLE_CONFIG.API_URL}/${encodeURIComponent(recordId)}`, {
+    method: "DELETE", headers: airtableWriteHeaders(),
+  });
+  if (!response.ok) throw new Error(`Gagal menghapus produk (HTTP ${response.status}): ${await response.text()}`);
 }
 
 export async function getProductById(
@@ -2385,64 +2438,113 @@ function ProductRoute({
   );
 }
 
-function AdminPage({ products, loading }: { products: Product[]; loading: boolean }) {
+function AdminPage() {
   const navigate = useNavigate();
-
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const emptyForm: ProductWriteInput = {
+    id: "", title: "", description: "", rich_text_description: "",
+    price: 0, images: "", shop_name: "", shop_city: "", shop_image: "", tokopedia_url: "",
+  };
+  const [form, setForm] = useState<ProductWriteInput>(emptyForm);
+  const loadProducts = useCallback(async () => {
+    setLoading(true); setError(null);
+    try { setProducts(await getAllProducts()); }
+    catch (err) { setError(err instanceof Error ? err.message : "Gagal mengambil produk dari Airtable."); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { loadProducts(); }, [loadProducts]);
+  const startCreate = () => { setEditing(null); setForm({ ...emptyForm }); setShowForm(true); setError(null); setNotice(null); };
+  const startEdit = (product: Product) => {
+    setEditing(product);
+    setForm({
+      id: product.productId, title: product.title === "Produk Tanpa Judul" ? "" : product.title,
+      description: product.description, rich_text_description: product.richDescription,
+      price: product.price, images: product.images.join(", "),
+      shop_name: product.shopName === "Toko Terdaftar" ? "" : product.shopName,
+      shop_city: product.shopCity === "Indonesia" ? "" : product.shopCity,
+      shop_image: product.shopImage || "", tokopedia_url: product.tokopediaUrl || "",
+    });
+    setShowForm(true); setError(null); setNotice(null);
+  };
+  const setField = (key: keyof ProductWriteInput, value: string | number) => setForm((current) => ({ ...current, [key]: value }));
+  const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!form.id.trim() || !form.title.trim()) { setError("ID produk dan nama produk wajib diisi."); return; }
+    setSaving(true); setError(null); setNotice(null);
+    try {
+      if (editing) { await updateProduct(editing.recordId, form); setNotice("Produk berhasil diperbarui di Airtable."); }
+      else { await createProduct(form); setNotice("Produk baru berhasil ditambahkan ke Airtable."); }
+      setShowForm(false); setEditing(null); await loadProducts();
+    } catch (err) { setError(err instanceof Error ? err.message : "Gagal menyimpan produk."); }
+    finally { setSaving(false); }
+  };
+  const removeProduct = async (product: Product) => {
+    if (!window.confirm(`Hapus produk "${product.title}" dari Airtable? Tindakan ini tidak dapat dibatalkan.`)) return;
+    setDeletingId(product.recordId); setError(null); setNotice(null);
+    try {
+      await deleteProduct(product.recordId);
+      setNotice("Produk berhasil dihapus dari Airtable.");
+      setProducts((current) => current.filter((item) => item.recordId !== product.recordId));
+    } catch (err) { setError(err instanceof Error ? err.message : "Gagal menghapus produk."); }
+    finally { setDeletingId(null); }
+  };
+  const inputClass = "mt-1 w-full rounded-lg border border-[#D9DEE3] bg-white px-3 py-2.5 text-sm text-[#212121] outline-none focus:border-[#03AC0E] focus:ring-2 focus:ring-[#03AC0E]/10";
+  const labelClass = "block text-xs font-semibold text-[#424242]";
   return (
     <AppLayout>
-      <PageHeader
-        title="Seller Center"
-        rightContent={
-          <button
-            type="button"
-            onClick={() => navigate(products[0] ? `/${encodeURIComponent(products[0].productId)}` : "/")}
-            className="rounded-lg px-3 py-2 text-xs font-semibold text-[#00AA5B]"
-          >
-            Lihat Toko
-          </button>
-        }
-      />
-      <main className="min-h-0 flex-1 overflow-y-auto p-4">
-        <section className="mb-4 rounded-xl bg-[#03AC0E] p-4 text-white">
-          <p className="text-xs font-medium text-white/80">Tokopedia Seller</p>
-          <h2 className="mt-1 text-xl font-bold">Dashboard Admin</h2>
-          <p className="mt-1 text-xs text-white/90">Ringkasan katalog produk yang terhubung ke Airtable.</p>
-        </section>
-        <section className="mb-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
-            <p className="text-xs text-[#757575]">Total Produk</p>
-            <p className="mt-1 text-2xl font-bold text-[#212121]">{loading ? "…" : products.length}</p>
-          </div>
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-4">
-            <p className="text-xs text-[#757575]">Status Katalog</p>
-            <p className="mt-1 text-sm font-bold text-[#03AC0E]">{loading ? "Memuat" : "Terhubung"}</p>
+      <PageHeader title="Kelola Produk" onBack={() => navigate(-1)}
+        rightContent={<button type="button" onClick={() => navigate(products[0] ? `/${encodeURIComponent(products[0].productId)}` : "/")} className="rounded-lg px-2 py-2 text-xs font-semibold text-[#03AC0E]">Lihat Toko</button>} />
+      <main className="min-h-0 flex-1 overflow-y-auto bg-[#F7F8F9] p-3">
+        <section className="mb-3 rounded-xl bg-[#03AC0E] p-4 text-white">
+          <p className="text-xs font-medium text-white/80">TOKOPEDIA SELLER CENTER</p>
+          <h2 className="mt-1 text-xl font-bold">Manajemen Produk</h2>
+          <p className="mt-1 text-xs text-white/90">Tambah, ubah, dan hapus produk langsung pada tabel Airtable.</p>
+          <div className="mt-4 flex items-end justify-between">
+            <div><p className="text-xs text-white/80">Total produk</p><p className="text-2xl font-bold">{loading ? "…" : products.length}</p></div>
+            <button type="button" onClick={loadProducts} disabled={loading} className="rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw className="mr-1 inline h-3.5 w-3.5" /> Muat ulang</button>
           </div>
         </section>
-        <section className="rounded-xl border border-[#E5E7EB] bg-white p-4">
-          <h3 className="mb-3 text-sm font-bold text-[#212121]">Daftar Produk</h3>
-          {loading ? (
-            <p className="text-sm text-[#757575]">Memuat data produk…</p>
-          ) : products.length === 0 ? (
-            <p className="text-sm text-[#757575]">Belum ada produk pada katalog.</p>
-          ) : (
-            <div className="divide-y divide-[#EEEEEE]">
-              {products.map((product) => (
-                <button
-                  key={product.recordId}
-                  type="button"
-                  onClick={() => navigate(`/${encodeURIComponent(product.productId)}`)}
-                  className="flex w-full items-center justify-between gap-3 py-3 text-left"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold text-[#212121]">{product.title}</span>
-                    <span className="mt-1 block text-xs text-[#757575]">{product.productId}</span>
-                  </span>
-                  <span className="shrink-0 text-xs font-bold text-[#03AC0E]">{formatIDR(product.price)}</span>
-                </button>
-              ))}
+        {error && <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</div>}
+        {notice && <div role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-xs text-green-800">{notice}</div>}
+        {showForm && <form onSubmit={saveProduct} className="mb-4 rounded-xl border border-[#E2E5E8] bg-white p-4">
+          <div className="mb-4 flex items-center justify-between"><h3 className="text-sm font-bold text-[#212121]">{editing ? "Edit Produk" : "Tambah Produk"}</h3><button type="button" onClick={() => setShowForm(false)} aria-label="Tutup formulir" className="rounded-full p-1 text-[#757575] hover:bg-gray-100"><X className="h-5 w-5" /></button></div>
+          <div className="grid grid-cols-1 gap-3">
+            <label className={labelClass}>ID Produk *<input className={inputClass} value={form.id} onChange={(e) => setField("id", e.target.value)} placeholder="PRD-001" required /></label>
+            <label className={labelClass}>Nama Produk *<input className={inputClass} value={form.title} onChange={(e) => setField("title", e.target.value)} placeholder="Nama produk" required /></label>
+            <label className={labelClass}>Harga (Rupiah) *<input className={inputClass} type="number" min="0" step="1" value={form.price} onChange={(e) => setField("price", Number(e.target.value))} required /></label>
+            <label className={labelClass}>Deskripsi<textarea className={inputClass} rows={3} value={form.description} onChange={(e) => setField("description", e.target.value)} /></label>
+            <label className={labelClass}>Rich Text Description (HTML)<textarea className={inputClass} rows={4} value={form.rich_text_description} onChange={(e) => setField("rich_text_description", e.target.value)} /></label>
+            <label className={labelClass}>URL Gambar Produk<textarea className={inputClass} rows={2} value={form.images} onChange={(e) => setField("images", e.target.value)} placeholder="URL gambar, pisahkan dengan koma" /></label>
+            <label className={labelClass}>Nama Toko<input className={inputClass} value={form.shop_name} onChange={(e) => setField("shop_name", e.target.value)} /></label>
+            <label className={labelClass}>Kota Toko<input className={inputClass} value={form.shop_city} onChange={(e) => setField("shop_city", e.target.value)} /></label>
+            <label className={labelClass}>URL Gambar Toko<input className={inputClass} type="url" value={form.shop_image} onChange={(e) => setField("shop_image", e.target.value)} /></label>
+            <label className={labelClass}>URL Tokopedia<input className={inputClass} type="url" value={form.tokopedia_url} onChange={(e) => setField("tokopedia_url", e.target.value)} /></label>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button type="button" onClick={() => setShowForm(false)} disabled={saving} className="flex-1 rounded-lg border border-[#D9DEE3] px-3 py-2.5 text-sm font-semibold text-[#424242]">Batal</button>
+            <button type="submit" disabled={saving} className="flex-1 rounded-lg bg-[#03AC0E] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? "Menyimpan…" : editing ? "Simpan Perubahan" : "Tambah Produk"}</button>
+          </div>
+        </form>}
+        <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-bold text-[#212121]">Daftar Produk Airtable</h3><button type="button" onClick={startCreate} className="inline-flex items-center gap-1 rounded-lg bg-[#03AC0E] px-3 py-2 text-xs font-bold text-white shadow-sm"><Plus className="h-4 w-4" /> Tambah</button></div>
+        {loading ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Memuat semua produk dari Airtable…</div>
+        : products.length === 0 ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Belum ada produk. Tekan Tambah untuk membuat produk pertama.</div>
+        : <div className="space-y-2">{products.map((product) => <article key={product.recordId} className="flex gap-3 rounded-xl border border-[#E6E8EB] bg-white p-3">
+          {product.images[0] ? <img src={product.images[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg bg-[#F3F4F5] object-cover" /> : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#F3F4F5] text-[#9AA0A6]"><ImageOff className="h-6 w-6" /></div>}
+          <div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-semibold text-[#212121]">{product.title}</p><p className="mt-1 text-[11px] text-[#757575]">{product.productId} · {product.shopName}</p><p className="mt-1 text-sm font-bold text-[#03AC0E]">{formatIDR(product.price)}</p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" onClick={() => startEdit(product)} className="inline-flex items-center gap-1 rounded-md border border-[#D9DEE3] px-2.5 py-1.5 text-xs font-semibold text-[#424242]"><Edit2 className="h-3.5 w-3.5" /> Edit</button>
+              <button type="button" onClick={() => removeProduct(product)} disabled={deletingId === product.recordId} className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /> {deletingId === product.recordId ? "Menghapus…" : "Hapus"}</button>
+              <button type="button" onClick={() => navigate(`/${encodeURIComponent(product.productId)}`)} className="ml-auto rounded-md px-2 py-1.5 text-xs font-semibold text-[#03AC0E]">Lihat</button>
             </div>
-          )}
-        </section>
+          </div>
+        </article>)}</div>}
       </main>
     </AppLayout>
   );
@@ -2495,10 +2597,7 @@ function TokopediaCommerceApp() {
           </AppLayout>
         }
       />
-      <Route
-        path="/admin"
-        element={<AdminPage products={products} loading={loading} />}
-      />
+      <Route path="/admin" element={<AdminPage />} />
       <Route
         path="/:slug"
         element={
