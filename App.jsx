@@ -1557,6 +1557,7 @@ function ProductDetailPage({
   const [fetchedDirectProduct, setFetchedDirectProduct] =
     useState<Product | null>(null);
   const [fetchingSingle, setFetchingSingle] = useState(false);
+  const [lookupRetry, setLookupRetry] = useState(0);
   const mainScrollRef = useRef<HTMLElement | null>(null);
 
   const scrollMainToTop = useCallback(() => {
@@ -1604,7 +1605,12 @@ function ProductDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [selectedProductId, products, loading]);
+  }, [selectedProductId, products, loading, lookupRetry]);
+
+  const retryProductLoad = useCallback(() => {
+    onRetry();
+    setLookupRetry((value) => value + 1);
+  }, [onRetry]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1705,9 +1711,13 @@ function ProductDetailPage({
           <div className="p-4">
             <EmptyState
               title="Produk Tidak Ditemukan"
-              description="Belum ada data produk yang tersedia dari Airtable."
-              actionLabel="Muat Ulang"
-              onAction={onRetry}
+              description={
+                selectedProductId
+                  ? `Produk dengan ID "${selectedProductId}" tidak ditemukan.`
+                  : "Belum ada data produk yang tersedia dari Airtable."
+              }
+              actionLabel="Coba Lagi"
+              onAction={retryProductLoad}
             />
           </div>
         ) : (
