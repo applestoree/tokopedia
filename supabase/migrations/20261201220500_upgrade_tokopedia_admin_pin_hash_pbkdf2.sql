@@ -1,1 +1,0 @@
-update public.tokopedia_admin_config set pin_salt = '5fb123d92fc72b8271bf9d8518d5f278', pin_hash = '9ab4b3ca20d8dd6ce2d467ce4987b205dce2e9ed565fba331602a493a3c8ffb8', failed_attempts = 0, locked_until = null, updated_at = now() where id = 1;
