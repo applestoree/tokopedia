@@ -69,13 +69,6 @@ export interface CartItem {
   quantity: number;
 }
 
-export interface ShippingAddress {
-  recipientName: string;
-  phoneNumber: string;
-  fullAddress: string;
-  label: string;
-}
-
 export interface ShippingOption {
   id: "reguler" | "kargo" | "instant";
   name: string;
@@ -99,7 +92,6 @@ export interface OrderConfirmationData {
   total: number;
   shippingMethod: ShippingOption;
   paymentMethod: PaymentMethod;
-  address: ShippingAddress;
   createdAt: string;
 }
 
@@ -403,8 +395,6 @@ interface CartContextValue {
   removeFromCart: (productId: string) => void;
   checkoutItem: CartItem | null;
   setCheckoutItem: React.Dispatch<React.SetStateAction<CartItem | null>>;
-  address: ShippingAddress | null;
-  setAddress: React.Dispatch<React.SetStateAction<ShippingAddress | null>>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
 }
@@ -413,7 +403,6 @@ const CartContext = createContext<CartContextValue | undefined>(undefined);
 
 const CART_STORAGE_KEY = "tokopedia_mobile_cart_v1";
 const CHECKOUT_STORAGE_KEY = "tokopedia_mobile_checkout_v1";
-const ADDRESS_STORAGE_KEY = "tokopedia_mobile_address_v1";
 
 function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -428,15 +417,6 @@ function CartProvider({ children }: { children: React.ReactNode }) {
   const [checkoutItem, setCheckoutItem] = useState<CartItem | null>(() => {
     try {
       const saved = localStorage.getItem(CHECKOUT_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  const [address, setAddress] = useState<ShippingAddress | null>(() => {
-    try {
-      const saved = localStorage.getItem(ADDRESS_STORAGE_KEY);
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
@@ -468,18 +448,6 @@ function CartProvider({ children }: { children: React.ReactNode }) {
       // Abaikan quota error
     }
   }, [checkoutItem]);
-
-  useEffect(() => {
-    try {
-      if (address) {
-        localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(address));
-      } else {
-        localStorage.removeItem(ADDRESS_STORAGE_KEY);
-      }
-    } catch {
-      // Abaikan quota error
-    }
-  }, [address]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -551,8 +519,6 @@ function CartProvider({ children }: { children: React.ReactNode }) {
         removeFromCart,
         checkoutItem,
         setCheckoutItem,
-        address,
-        setAddress,
         toastMessage,
         showToast,
       }}
@@ -754,8 +720,8 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const { toastMessage } = useCart();
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#E9ECEF] text-[#212121] antialiased selection:bg-[#00AA5B]/20">
-      <div className="relative mx-auto flex min-h-screen w-full max-w-[430px] flex-col bg-[#F3F4F5] shadow-[0_0_24px_rgba(0,0,0,0.06)]">
+    <div className="h-screen w-full overflow-hidden bg-[#E9ECEF] text-[#212121] antialiased selection:bg-[#00AA5B]/20">
+      <div className="relative mx-auto flex h-full w-full max-w-[430px] flex-col overflow-hidden bg-[#F3F4F5] shadow-[0_0_24px_rgba(0,0,0,0.06)]">
         <ToastBanner message={toastMessage} />
         {children}
       </div>
@@ -775,7 +741,7 @@ function PageHeader({
   searchBar?: React.ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-30 flex h-14 w-full items-center gap-2.5 border-b border-[#E5E7EB] bg-white px-3">
+    <header className="z-30 flex h-14 w-full shrink-0 items-center gap-2.5 border-b border-[#E5E7EB] bg-white px-3">
       {onBack && (
         <button
           type="button"
@@ -802,7 +768,7 @@ function PageHeader({
 
 function BottomActionBar({ children }: { children: React.ReactNode }) {
   return (
-    <div className="fixed bottom-0 left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-[#E5E7EB] bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+    <div className="z-30 w-full shrink-0 border-t border-[#E5E7EB] bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
       {children}
     </div>
   );
@@ -1113,63 +1079,6 @@ function BuyNowButton({ onClick }: { onClick: () => void }) {
 // ============================================================================
 // 9. CHECKOUT COMPONENTS (src/components/checkout/*)
 // ============================================================================
-function ShippingAddressCard({
-  address,
-  onEdit,
-}: {
-  address: ShippingAddress | null;
-  onEdit: () => void;
-}) {
-  return (
-    <section className="rounded-xl bg-white p-4 shadow-2xs">
-      <div className="mb-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#757575]">
-          <MapPin className="h-4 w-4 text-[#00AA5B]" />
-          <span>Alamat Pengiriman</span>
-        </div>
-        {address && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="text-xs font-bold text-[#00AA5B] hover:text-[#03AC0E]"
-          >
-            Ubah Alamat
-          </button>
-        )}
-      </div>
-
-      {address ? (
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="rounded bg-[#00AA5B]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#00AA5B]">
-              {address.label || "Rumah"}
-            </span>
-            <span className="text-sm font-bold text-[#212121]">
-              {address.recipientName}
-            </span>
-          </div>
-          <p className="text-xs font-medium text-[#757575]">
-            {address.phoneNumber}
-          </p>
-          <p className="text-xs leading-relaxed text-[#212121]">
-            {address.fullAddress}
-          </p>
-        </div>
-      ) : (
-        <div className="rounded-lg border border-dashed border-[#E5E7EB] bg-[#F3F4F5]/60 p-3.5 text-center">
-          <p className="mb-2.5 text-xs text-[#757575]">
-            Belum ada alamat pengiriman yang dipilih.
-          </p>
-          <SecondaryButton onClick={onEdit} className="px-4 py-2 text-xs">
-            <Plus className="h-3.5 w-3.5" />
-            Tambah Alamat
-          </SecondaryButton>
-        </div>
-      )}
-    </section>
-  );
-}
-
 function QuantitySelector({
   quantity,
   onDecrease,
@@ -1500,7 +1409,7 @@ function OrderConfirmation({
   onBackToProduct: () => void;
 }) {
   return (
-    <div className="flex flex-1 flex-col bg-[#F3F4F5] p-4 pb-10">
+    <main className="flex flex-1 flex-col overflow-y-auto bg-[#F3F4F5] p-4 pb-10">
       <div className="rounded-2xl bg-white p-5 text-center shadow-xs">
         <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[#00AA5B]/15 text-[#00AA5B]">
           <CheckCircle2 className="h-10 w-10" />
@@ -1552,12 +1461,6 @@ function OrderConfirmation({
                 {order.paymentMethod.name}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-[#757575]">Penerima</span>
-              <span className="font-semibold text-[#212121]">
-                {order.address.recipientName}
-              </span>
-            </div>
             <div className="flex justify-between border-t border-[#E5E7EB] pt-2 text-sm">
               <span className="font-bold text-[#212121]">Total Pembayaran</span>
               <span className="font-extrabold text-[#00AA5B]">
@@ -1586,7 +1489,7 @@ function OrderConfirmation({
           </SecondaryButton>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -1632,6 +1535,11 @@ function ProductDetailPage({
   const [fetchedDirectProduct, setFetchedDirectProduct] =
     useState<Product | null>(null);
   const [fetchingSingle, setFetchingSingle] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  const scrollMainToTop = useCallback(() => {
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
 
   // Cari produk aktif dari list atau fetch langsung via getProductById jika diperlukan
   const currentProduct = useMemo(() => {
@@ -1755,7 +1663,7 @@ function ProductDetailPage({
         }
       />
 
-      <main className="flex-1 pb-24">
+      <main ref={mainScrollRef} className="flex-1 overflow-y-auto pb-6">
         {loading || fetchingSingle ? (
           <LoadingSkeleton />
         ) : error ? (
@@ -1812,7 +1720,7 @@ function ProductDetailPage({
                         type="button"
                         onClick={() => {
                           onSelectProductId(item.productId);
-                          window.scrollTo({ top: 0, behavior: "smooth" });
+                          scrollMainToTop();
                         }}
                         className={`flex flex-col overflow-hidden rounded-xl border text-left transition-all ${
                           isActive
@@ -1913,7 +1821,7 @@ function ProductDetailPage({
                   onClick={() => {
                     onSelectProductId(item.productId);
                     setIsSearchOpen(false);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    scrollMainToTop();
                   }}
                   className="flex w-full items-center gap-3 rounded-xl border border-[#E5E7EB] p-2.5 text-left transition-colors hover:border-[#00AA5B] hover:bg-[#00AA5B]/5"
                 >
@@ -2034,8 +1942,7 @@ function CheckoutPage({
 }: {
   onBackToProduct: () => void;
 }) {
-  const { checkoutItem, setCheckoutItem, address, setAddress, showToast } =
-    useCart();
+  const { checkoutItem, setCheckoutItem, showToast } = useCart();
 
   const [selectedShipping, setSelectedShipping] = useState<ShippingOption>(
     SHIPPING_OPTIONS[0]
@@ -2044,41 +1951,9 @@ function CheckoutPage({
     PAYMENT_METHODS[0]
   );
 
-  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
-  const [formLabel, setFormLabel] = useState(address?.label || "Rumah");
-  const [formName, setFormName] = useState(address?.recipientName || "");
-  const [formPhone, setFormPhone] = useState(address?.phoneNumber || "");
-  const [formAddress, setFormAddress] = useState(address?.fullAddress || "");
-  const [formError, setFormError] = useState<string | null>(null);
-
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [confirmedOrder, setConfirmedOrder] =
     useState<OrderConfirmationData | null>(null);
-
-  const openAddressModal = () => {
-    setFormLabel(address?.label || "Rumah");
-    setFormName(address?.recipientName || "");
-    setFormPhone(address?.phoneNumber || "");
-    setFormAddress(address?.fullAddress || "");
-    setFormError(null);
-    setIsAddressModalOpen(true);
-  };
-
-  const handleSaveAddress = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim() || !formPhone.trim() || !formAddress.trim()) {
-      setFormError("Mohon lengkapi nama penerima, nomor telepon, dan alamat.");
-      return;
-    }
-    setAddress({
-      label: formLabel.trim() || "Rumah",
-      recipientName: formName.trim(),
-      phoneNumber: formPhone.trim(),
-      fullAddress: formAddress.trim(),
-    });
-    setIsAddressModalOpen(false);
-    showToast("Alamat pengiriman berhasil disimpan");
-  };
 
   const handleQuantityChange = (newQty: number) => {
     if (!checkoutItem) return;
@@ -2101,11 +1976,6 @@ function CheckoutPage({
       showToast("Tidak ada produk yang dipilih untuk checkout");
       return;
     }
-    if (!address) {
-      showToast("Silakan lengkapi alamat pengiriman terlebih dahulu");
-      openAddressModal();
-      return;
-    }
     if (!selectedPayment) {
       showToast("Silakan pilih metode pembayaran");
       return;
@@ -2114,7 +1984,7 @@ function CheckoutPage({
   };
 
   const handleFinalizeSimulatedOrder = () => {
-    if (!checkoutItem || !address) return;
+    if (!checkoutItem) return;
     const randomCode = Math.floor(100000 + Math.random() * 900000);
     const newOrder: OrderConfirmationData = {
       orderId: `INV/${new Date().getFullYear()}/TKP/${randomCode}`,
@@ -2126,7 +1996,6 @@ function CheckoutPage({
       total,
       shippingMethod: selectedShipping,
       paymentMethod: selectedPayment,
-      address,
       createdAt: new Date().toISOString(),
     };
     setIsConfirmModalOpen(false);
@@ -2150,7 +2019,7 @@ function CheckoutPage({
     <>
       <PageHeader title="Checkout" onBack={onBackToProduct} />
 
-      <main className="flex-1 space-y-2.5 p-3 pb-28">
+      <main className="flex-1 space-y-2.5 overflow-y-auto p-3 pb-6">
         {!checkoutItem ? (
           <EmptyState
             title="Belum Ada Produk Dipilih"
@@ -2160,28 +2029,25 @@ function CheckoutPage({
           />
         ) : (
           <>
-            {/* A. Alamat Pengiriman */}
-            <ShippingAddressCard address={address} onEdit={openAddressModal} />
-
-            {/* B. Ringkasan Produk & Quantity Selector */}
+            {/* A. Ringkasan Produk & Quantity Selector */}
             <CheckoutProductCard
               item={checkoutItem}
               onQuantityChange={handleQuantityChange}
             />
 
-            {/* C. Opsi Pengiriman */}
+            {/* B. Opsi Pengiriman */}
             <ShippingMethodSelector
               selectedId={selectedShipping.id}
               onSelect={setSelectedShipping}
             />
 
-            {/* D. Metode Pembayaran */}
+            {/* C. Metode Pembayaran */}
             <PaymentMethodSelector
               selectedId={selectedPayment.id}
               onSelect={setSelectedPayment}
             />
 
-            {/* E. Ringkasan Pembayaran */}
+            {/* D. Ringkasan Pembayaran */}
             <OrderSummary
               subtotal={subtotal}
               shippingCost={shippingCost}
@@ -2215,86 +2081,13 @@ function CheckoutPage({
         </BottomActionBar>
       )}
 
-      {/* Modal Tambah / Ubah Alamat */}
-      <Modal
-        isOpen={isAddressModalOpen}
-        onClose={() => setIsAddressModalOpen(false)}
-        title={address ? "Ubah Alamat Pengiriman" : "Tambah Alamat Pengiriman"}
-      >
-        <form onSubmit={handleSaveAddress} className="space-y-3">
-          {formError && (
-            <div className="rounded-lg bg-[#F94D63]/10 p-2.5 text-xs font-medium text-[#F94D63]">
-              {formError}
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-[#212121]">
-              Label Alamat
-            </label>
-            <input
-              type="text"
-              value={formLabel}
-              onChange={(e) => setFormLabel(e.target.value)}
-              placeholder="Contoh: Rumah, Kantor, Kos"
-              className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#212121] outline-none focus:border-[#00AA5B]"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-[#212121]">
-              Nama Penerima *
-            </label>
-            <input
-              type="text"
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
-              placeholder="Masukkan nama lengkap penerima"
-              className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#212121] outline-none focus:border-[#00AA5B]"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-[#212121]">
-              Nomor Telepon *
-            </label>
-            <input
-              type="tel"
-              value={formPhone}
-              onChange={(e) => setFormPhone(e.target.value)}
-              placeholder="Contoh: 081234567890"
-              className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#212121] outline-none focus:border-[#00AA5B]"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-[#212121]">
-              Alamat Lengkap *
-            </label>
-            <textarea
-              rows={3}
-              value={formAddress}
-              onChange={(e) => setFormAddress(e.target.value)}
-              placeholder="Nama jalan, nomor rumah, kecamatan, kota, kode pos"
-              className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#212121] outline-none focus:border-[#00AA5B]"
-            />
-          </div>
-
-          <div className="pt-2">
-            <PrimaryButton type="submit" className="w-full">
-              Simpan Alamat
-            </PrimaryButton>
-          </div>
-        </form>
-      </Modal>
-
       {/* Modal Konfirmasi Pesanan Simulasi */}
       <Modal
         isOpen={isConfirmModalOpen}
         onClose={() => setIsConfirmModalOpen(false)}
         title="Konfirmasi Pesanan"
       >
-        {checkoutItem && address && (
+        {checkoutItem && (
           <div className="space-y-4">
             <div className="rounded-xl bg-[#F3F4F5] p-3 text-xs">
               <div className="flex items-center gap-1.5 font-bold text-[#212121]">
