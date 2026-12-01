@@ -52,5 +52,5 @@ Vite base path dikonfigurasi ke `/tokopedia/` dan routing menggunakan HashRouter
 
 Setiap push ke `main` menjalankan workflow GitHub Actions untuk build dan deployment ke GitHub Pages. Pilih **GitHub Actions** sebagai Pages build source di repository Settings → Pages.
 
-## Data awal
-Tabel `tokopedia_products` belum berisi katalog produk. Tambahkan data produk terlebih dahulu melalui dashboard database menggunakan skema tabel yang sudah tersedia.
+## Data produk
+Katalog dibaca dari tabel `public.tokopedia_products` dan hanya produk dengan `is_active = true` yang ditampilkan. Tambahkan atau perbarui data katalog melalui Supabase Dashboard; halaman Admin aplikasi saat ini hanya menyediakan tampilan baca saja.
