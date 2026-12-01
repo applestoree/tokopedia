@@ -39,6 +39,38 @@ import {
   Trash2,
 } from "lucide-react";
 import { createOrder, getNextProductsPage, getProducts, getAllProducts } from "./lib/tokopediaService";
+// ============================================================================
+// 2. SHARED TYPES AND UTILITIES
+// ============================================================================
+export interface Product { recordId: string; productId: string; title: string; description: string; richDescription: string; price: number; images: string[]; shopName: string; shopCity: string; shopImage: string | null; tokopediaUrl: string | null; }
+export interface CartItem { product: Product; quantity: number; }
+export interface ShippingOption { id: "reguler" | "kargo" | "instant"; name: string; estimate: string; cost: number; }
+export interface PaymentMethod { id: "bank_transfer" | "virtual_account" | "ewallet" | "cod"; name: string; description: string; }
+export interface ShippingAddress { recipientName: string; phone: string; address: string; city: string; province: string; postalCode: string; notes: string; }
+export interface OrderConfirmationData { orderId: string; product: Product; quantity: number; subtotal: number; shippingCost: number; discount: number; total: number; shippingMethod: ShippingOption; paymentMethod: PaymentMethod; shippingAddress: ShippingAddress; createdAt: string; }
+
+export function formatIDR(amount: number): string {
+  const validAmount = Number.isFinite(amount) ? amount : 0;
+  return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(validAmount);
+}
+
+export function sanitizeHtml(dirtyHtml: string): string {
+  if (!dirtyHtml || typeof dirtyHtml !== "string") return "";
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(dirtyHtml, "text/html");
+    ["script","iframe","object","embed","form","input","button","style","link","meta","base","svg","math"].forEach((tag) => doc.querySelectorAll(tag).forEach((el) => el.remove()));
+    doc.body.querySelectorAll("*").forEach((el) => {
+      Array.from(el.attributes).forEach((attr) => {
+        const name = attr.name.toLowerCase(); const value = attr.value.trim().toLowerCase();
+        if (name.startsWith("on") || name === "srcdoc" || value.startsWith("javascript:") || value.startsWith("data:text/html")) el.removeAttribute(attr.name);
+      });
+      if (el.tagName.toLowerCase() === "a") { el.setAttribute("target", "_blank"); el.setAttribute("rel", "noopener noreferrer"); }
+    });
+    return doc.body.innerHTML;
+  } catch { return dirtyHtml.replace(/<[^>]*>?/gm, ""); }
+}
+
 
 // ============================================================================
 // 1–4. PRODUCT DATA ACCESS (Supabase)
