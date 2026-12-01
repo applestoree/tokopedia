@@ -1,33 +1,54 @@
-# Tokopedia Clone
+# Tokopedia Mobile Commerce
 
-React + Vite + React Router application configured for GitHub Pages.
+Aplikasi mobile-first berbasis React, Vite, TypeScript, dan Supabase. Katalog produk dan penyimpanan pesanan menggunakan tabel khusus Tokopedia di Supabase.
 
-## Development
+## Teknologi
+- React 18 + TypeScript
+- Vite 6
+- React Router dengan HashRouter
+- Supabase JavaScript SDK
+- Tailwind CSS
 
+## Menjalankan secara lokal
 ```bash
 npm install
 npm run dev
 ```
 
-## Build
+Buat file `.env.local` bila ingin menimpa konfigurasi project default:
+```env
+VITE_SUPABASE_URL=https://jhpbtooefyzdndstlzva.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
+```
 
+Build dan preview:
 ```bash
 npm run build
 npm run preview
 ```
 
+## Supabase
+Aplikasi menggunakan project Supabase `jhpbtooefyzdndstlzva` dan hanya mengakses resource ber-prefix `tokopedia`:
+- `public.tokopedia_products`: katalog produk aktif, dibaca publik.
+- `public.tokopedia_orders`: penyimpanan order checkout.
+
+Frontend menggunakan publishable key, bukan service-role key. RLS harus tetap aktif. Jangan pernah memasukkan service-role key ke environment frontend.
+
+### Katalog dan Admin
+Halaman `/#/admin` menampilkan produk aktif dalam mode baca saja. Policy saat ini hanya mengizinkan SELECT publik. Operasi tambah, ubah, dan hapus memerlukan autentikasi admin serta RLS policy berbasis role admin. Akses tulis publik tidak diaktifkan demi keamanan.
+
+### Checkout
+Checkout menyimpan satu produk per order ke `tokopedia_orders`, termasuk snapshot produk, alamat, metode pengiriman, metode pembayaran, subtotal, ongkir, diskon, dan total. Konfirmasi hanya ditampilkan setelah Supabase mengonfirmasi INSERT berhasil.
+
+Keranjang dan alamat pengiriman tetap disimpan di localStorage perangkat. Metode pembayaran dan biaya pengiriman masih berupa opsi statis; aplikasi belum memproses pembayaran online atau memvalidasi stok/harga di server.
+
 ## GitHub Pages
-
-The Vite base path is configured as `/tokopedia/`. React Router uses `HashRouter`, so routes work without server-side rewrite support:
-
+Vite base path dikonfigurasi ke `/tokopedia/` dan routing menggunakan HashRouter:
 - `/#/checkout`
 - `/#/admin`
-- `/#/<product-slug>`
+- `/#/<product-id>`
 
-Pushes to `main` run the GitHub Actions deployment workflow. In repository Settings → Pages, select **GitHub Actions** as the build and deployment source.
+Setiap push ke `main` menjalankan workflow GitHub Actions untuk build dan deployment ke GitHub Pages. Pilih **GitHub Actions** sebagai Pages build source di repository Settings → Pages.
 
-## Airtable configuration
-
-Edit `AIRTABLE_CONFIG.API_KEY` near the top of `src/App.tsx` and replace `PASTE_NEW_AIRTABLE_PAT_HERE` with a newly generated Airtable Personal Access Token. Restrict the token to only the required base and the `data.records:read` and `data.records:write` scopes.
-
-This is a public static frontend. The admin page has no server-side authentication, and any API key embedded in the frontend bundle can be inspected and used by visitors. A token with `data.records:write` therefore allows anyone who obtains it to add, edit, or delete records in the permitted base. Do not use a production write token in this public frontend unless you accept that risk. The secure alternative is a backend/proxy with server-side secrets and authenticated admin access. Do not reuse a token that has already been exposed; revoke/rotate it in Airtable first.
+## Data awal
+Tabel `tokopedia_products` belum berisi katalog produk. Tambahkan data produk terlebih dahulu melalui dashboard database menggunakan skema tabel yang sudah tersedia.
