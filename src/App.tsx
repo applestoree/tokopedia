@@ -38,354 +38,11 @@ import {
   Edit2,
   Trash2,
 } from "lucide-react";
+import { createOrder, getNextProductsPage, getProducts, getAllProducts } from "./lib/tokopediaService";
 
 // ============================================================================
-// 1. CONFIGURATION (src/config/airtable.ts)
+// 1–4. PRODUCT DATA ACCESS (Supabase)
 // ============================================================================
-export const AIRTABLE_CONFIG = {
-  BASE_ID: "appOesONGuXYSN08p",
-  TABLE_ID: "tblZ6RekQAxXCv4zP",
-  API_URL: "https://api.airtable.com/v0/appOesONGuXYSN08p/tblZ6RekQAxXCv4zP",
-  // Isi dengan PAT baru setelah token lama di-revoke/dirotasi.
-  API_KEY: "PASTE_NEW_AIRTABLE_PAT_HERE",
-};
-
-// ============================================================================
-// 2. TYPES (src/types/product.ts)
-// ============================================================================
-export interface Product {
-  recordId: string;
-  productId: string;
-  title: string;
-  description: string;
-  richDescription: string;
-  price: number;
-  images: string[];
-  shopName: string;
-  shopCity: string;
-  shopImage: string | null;
-  tokopediaUrl: string | null;
-}
-
-export interface CartItem {
-  product: Product;
-  quantity: number;
-}
-
-export interface ShippingOption {
-  id: "reguler" | "kargo" | "instant";
-  name: string;
-  estimate: string;
-  cost: number;
-}
-
-export interface PaymentMethod {
-  id: "bank_transfer" | "virtual_account" | "ewallet" | "cod";
-  name: string;
-  description: string;
-}
-
-export interface ShippingAddress {
-  recipientName: string;
-  phone: string;
-  address: string;
-  city: string;
-  province: string;
-  postalCode: string;
-  notes: string;
-}
-
-export interface OrderConfirmationData {
-  orderId: string;
-  product: Product;
-  quantity: number;
-  subtotal: number;
-  shippingCost: number;
-  discount: number;
-  total: number;
-  shippingMethod: ShippingOption;
-  paymentMethod: PaymentMethod;
-  shippingAddress: ShippingAddress;
-  createdAt: string;
-}
-
-// ============================================================================
-// 3. UTILITIES (src/utils/currency.ts & src/utils/sanitizeHtml.ts)
-// ============================================================================
-export function formatIDR(amount: number): string {
-  const validAmount = Number.isFinite(amount) ? amount : 0;
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(validAmount);
-}
-
-/**
- * Sanitasi HTML untuk mencegah XSS saat merender rich_text_description dari Airtable.
- * Menghapus tag berbahaya (<script>, <iframe>, <object>, <embed>, <style>, <link>, <meta>)
- * serta atribut event handler (on*) dan javascript: URI.
- */
-export function sanitizeHtml(dirtyHtml: string): string {
-  if (!dirtyHtml || typeof dirtyHtml !== "string") return "";
-
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(dirtyHtml, "text/html");
-
-    const forbiddenTags = [
-      "script",
-      "iframe",
-      "object",
-      "embed",
-      "form",
-      "input",
-      "button",
-      "style",
-      "link",
-      "meta",
-      "base",
-      "svg",
-      "math",
-    ];
-
-    forbiddenTags.forEach((tag) => {
-      const elements = doc.querySelectorAll(tag);
-      elements.forEach((el) => el.remove());
-    });
-
-    const allElements = doc.body.querySelectorAll("*");
-    allElements.forEach((el) => {
-      const attrs = Array.from(el.attributes);
-      attrs.forEach((attr) => {
-        const attrName = attr.name.toLowerCase();
-        const attrVal = attr.value.trim().toLowerCase();
-        if (
-          attrName.startsWith("on") ||
-          attrName === "srcdoc" ||
-          attrVal.startsWith("javascript:") ||
-          attrVal.startsWith("data:text/html")
-        ) {
-          el.removeAttribute(attr.name);
-        }
-      });
-
-      if (el.tagName.toLowerCase() === "a") {
-        el.setAttribute("target", "_blank");
-        el.setAttribute("rel", "noopener noreferrer");
-      }
-    });
-
-    return doc.body.innerHTML;
-  } catch {
-    return dirtyHtml.replace(/<[^>]*>?/gm, "");
-  }
-}
-
-// ============================================================================
-// 4. AIRTABLE API SERVICE (src/services/airtableService.ts)
-// ============================================================================
-interface AirtableRecord {
-  id: string;
-  createdTime?: string;
-  fields: Record<string, unknown>;
-}
-
-interface AirtableListResponse {
-  records: AirtableRecord[];
-  offset?: string;
-}
-
-/**
- * Memetakan record mentah dari Airtable menjadi struktur Product aplikasi.
- * Menangani nilai kosong/null dan format images (string URL atau array Attachment).
- */
-function mapAirtableRecordToProduct(record: AirtableRecord): Product {
-  const f = record.fields || {};
-
-  // Parsing images: mendukung string URL tunggal, dipisah koma, atau Airtable Attachment array
-  let parsedImages: string[] = [];
-  if (typeof f.images === "string" && f.images.trim().length > 0) {
-    parsedImages = f.images
-      .split(",")
-      .map((url) => url.trim())
-      .filter((url) => url.startsWith("http://") || url.startsWith("https://"));
-  } else if (Array.isArray(f.images)) {
-    parsedImages = f.images
-      .map((item) => {
-        if (typeof item === "string") return item;
-        if (item && typeof item === "object" && "url" in item) {
-          return String((item as { url: unknown }).url);
-        }
-        return "";
-      })
-      .filter((url) => url.startsWith("http://") || url.startsWith("https://"));
-  }
-
-  // Parsing shop_image: mendukung string atau Attachment array
-  let parsedShopImage: string | null = null;
-  if (typeof f.shop_image === "string" && f.shop_image.trim().length > 0) {
-    parsedShopImage = f.shop_image.trim();
-  } else if (Array.isArray(f.shop_image) && f.shop_image.length > 0) {
-    const first = f.shop_image[0];
-    if (typeof first === "string") parsedShopImage = first;
-    else if (first && typeof first === "object" && "url" in first) {
-      parsedShopImage = String((first as { url: unknown }).url);
-    }
-  }
-
-  const parsedPrice =
-    typeof f.price === "number"
-      ? f.price
-      : typeof f.price === "string"
-      ? Number(f.price.replace(/[^0-9.-]+/g, "")) || 0
-      : 0;
-
-  return {
-    recordId: record.id,
-    productId:
-      typeof f.id === "string" && f.id.trim().length > 0
-        ? f.id.trim()
-        : record.id,
-    title:
-      typeof f.title === "string" && f.title.trim().length > 0
-        ? f.title.trim()
-        : "Produk Tanpa Judul",
-    description: typeof f.description === "string" ? f.description : "",
-    richDescription:
-      typeof f.rich_text_description === "string"
-        ? f.rich_text_description
-        : "",
-    price: parsedPrice,
-    images: parsedImages,
-    shopName:
-      typeof f.shop_name === "string" && f.shop_name.trim().length > 0
-        ? f.shop_name.trim()
-        : "Toko Terdaftar",
-    shopCity:
-      typeof f.shop_city === "string" && f.shop_city.trim().length > 0
-        ? f.shop_city.trim()
-        : "Indonesia",
-    shopImage: parsedShopImage,
-    tokopediaUrl:
-      typeof f.tokopedia_url === "string" && f.tokopedia_url.trim().length > 0
-        ? f.tokopedia_url.trim()
-        : null,
-  };
-}
-
-export async function getProducts(offset?: string): Promise<{
-  products: Product[];
-  offset?: string;
-}> {
-  const url = new URL(AIRTABLE_CONFIG.API_URL);
-  if (offset) {
-    url.searchParams.set("offset", offset);
-  }
-
-  const response = await fetch(url.toString(), {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${AIRTABLE_CONFIG.API_KEY}`,
-      "Content-Type": "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Gagal memuat data dari Airtable (HTTP ${response.status})`);
-  }
-
-  const data: AirtableListResponse = await response.json();
-  const products = (data.records || []).map(mapAirtableRecordToProduct);
-
-  return {
-    products,
-    offset: data.offset,
-  };
-}
-
-export async function getNextProductsPage(offset: string) {
-  return getProducts(offset);
-}
-
-export interface ProductWriteInput {
-  id: string; title: string; description: string; rich_text_description: string;
-  price: number; images: string; shop_name: string; shop_city: string;
-  shop_image: string; tokopedia_url: string;
-}
-function toAirtableFields(input: ProductWriteInput) {
-  return {
-    id: input.id.trim(), title: input.title.trim(), description: input.description,
-    rich_text_description: input.rich_text_description, price: Number(input.price) || 0,
-    images: input.images.trim(), shop_name: input.shop_name.trim(),
-    shop_city: input.shop_city.trim(), shop_image: input.shop_image.trim(),
-    tokopedia_url: input.tokopedia_url.trim(),
-  };
-}
-function airtableWriteHeaders() {
-  return { Authorization: `Bearer ${AIRTABLE_CONFIG.API_KEY}`, "Content-Type": "application/json" };
-}
-export async function getAllProducts(): Promise<Product[]> {
-  const all: Product[] = [];
-  let offset: string | undefined;
-  do {
-    const page = await getProducts(offset);
-    all.push(...page.products);
-    offset = page.offset;
-  } while (offset);
-  return all;
-}
-export async function createProduct(input: ProductWriteInput): Promise<Product> {
-  const response = await fetch(AIRTABLE_CONFIG.API_URL, {
-    method: "POST", headers: airtableWriteHeaders(),
-    body: JSON.stringify({ records: [{ fields: toAirtableFields(input) }] }),
-  });
-  if (!response.ok) throw new Error(`Gagal menambahkan produk (HTTP ${response.status}): ${await response.text()}`);
-  const data = await response.json();
-  return mapAirtableRecordToProduct(data.records[0]);
-}
-export async function updateProduct(recordId: string, input: ProductWriteInput): Promise<Product> {
-  const response = await fetch(`${AIRTABLE_CONFIG.API_URL}/${encodeURIComponent(recordId)}`, {
-    method: "PATCH", headers: airtableWriteHeaders(),
-    body: JSON.stringify({ fields: toAirtableFields(input) }),
-  });
-  if (!response.ok) throw new Error(`Gagal memperbarui produk (HTTP ${response.status}): ${await response.text()}`);
-  return mapAirtableRecordToProduct(await response.json());
-}
-export async function deleteProduct(recordId: string): Promise<void> {
-  const response = await fetch(`${AIRTABLE_CONFIG.API_URL}/${encodeURIComponent(recordId)}`, {
-    method: "DELETE", headers: airtableWriteHeaders(),
-  });
-  if (!response.ok) throw new Error(`Gagal menghapus produk (HTTP ${response.status}): ${await response.text()}`);
-}
-
-export async function getProductById(
-  productId: string
-): Promise<Product | null> {
-  const safeId = productId.replace(/"/g, '\\"');
-  const url = new URL(AIRTABLE_CONFIG.API_URL);
-  url.searchParams.set("filterByFormula", `{id} = "${safeId}"`);
-  url.searchParams.set("maxRecords", "1");
-
-  const response = await fetch(url.toString(), {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${AIRTABLE_CONFIG.API_KEY}`,
-      "Content-Type": "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Airtable API Error: ${response.status}`);
-  }
-
-  const data: AirtableListResponse = await response.json();
-  if (data.records && data.records.length > 0) {
-    return mapAirtableRecordToProduct(data.records[0]);
-  }
-  return null;
-}
 
 // ============================================================================
 // 5. HOOKS & CONTEXT (useProducts, CartContext, useCart)
@@ -408,7 +65,7 @@ function useProducts() {
       setError(
         err instanceof Error
           ? err.message
-          : "Terjadi kesalahan saat menghubungi Airtable."
+          : "Terjadi kesalahan saat menghubungi Supabase."
       );
     } finally {
       setLoading(false);
@@ -1768,7 +1425,7 @@ function ProductDetailPage({
               description={
                 selectedProductId
                   ? `Produk dengan ID "${selectedProductId}" tidak ditemukan.`
-                  : "Belum ada data produk yang tersedia dari Airtable."
+                  : "Belum ada data produk yang tersedia dari Supabase."
               }
               actionLabel="Coba Lagi"
               onAction={retryProductLoad}
@@ -1795,7 +1452,7 @@ function ProductDetailPage({
               richDescription={currentProduct.richDescription}
             />
 
-            {/* Katalog Produk Airtable Lainnya (Switch Produk & Pagination Offset) */}
+            {/* Katalog Produk Supabase Lainnya (Switch Produk & Pagination Offset) */}
             {products.length > 1 && (
               <section className="mt-2 bg-white px-4 py-4">
                 <div className="mb-3 flex items-center justify-between">
@@ -1886,7 +1543,7 @@ function ProductDetailPage({
         </BottomActionBar>
       )}
 
-      {/* Modal Pencarian & Daftar Produk Airtable */}
+      {/* Modal Pencarian & Daftar Produk Supabase */}
       <Modal
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
@@ -2035,7 +1692,6 @@ function ProductDetailPage({
 }
 
 const ADDRESS_STORAGE_KEY = "tokopedia_mobile_shipping_address_v1";
-const ORDER_STORAGE_KEY = "tokopedia_mobile_orders_v1";
 
 const DEFAULT_SHIPPING_ADDRESS: ShippingAddress = {
   recipientName: "",
@@ -2155,6 +1811,8 @@ function CheckoutPage({
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [confirmedOrder, setConfirmedOrder] =
     useState<OrderConfirmationData | null>(null);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const handleQuantityChange = (newQty: number) => {
     if (!checkoutItem) return;
@@ -2204,35 +1862,36 @@ function CheckoutPage({
     setIsConfirmModalOpen(true);
   };
 
-  const handleFinalizeSimulatedOrder = () => {
-    if (!checkoutItem) return;
-    const randomCode = Math.floor(100000 + Math.random() * 900000);
-    const newOrder: OrderConfirmationData = {
-      orderId: `INV/${new Date().getFullYear()}/TKP/${randomCode}`,
-      product: checkoutItem.product,
-      quantity: checkoutItem.quantity,
-      subtotal,
-      shippingCost,
-      discount,
-      total,
-      shippingMethod: selectedShipping,
-      paymentMethod: selectedPayment,
-      shippingAddress: { ...shippingAddress },
-      createdAt: new Date().toISOString(),
-    };
-
+  const handleFinalizeOrder = async () => {
+    if (!checkoutItem || isSubmittingOrder) return;
+    setIsSubmittingOrder(true);
+    setOrderError(null);
+    const now = new Date();
+    const invoiceNumber = `INV/${now.getFullYear()}/TKP/${now.getTime().toString().slice(-8)}${Math.floor(Math.random() * 90 + 10)}`;
     try {
-      const savedOrders = JSON.parse(localStorage.getItem(ORDER_STORAGE_KEY) || "[]");
-      localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify([newOrder, ...savedOrders]));
-    } catch {
-      // Pesanan tetap ditampilkan walaupun penyimpanan lokal gagal.
-    }
-
-    removeFromCart(checkoutItem.product.productId);
-    setCheckoutItem(null);
-    setIsConfirmModalOpen(false);
-    setConfirmedOrder(newOrder);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+      await createOrder({
+        invoice_number: invoiceNumber,
+        customer_name: shippingAddress.recipientName.trim(),
+        customer_phone: shippingAddress.phone.replace(/[^0-9]/g, ""),
+        delivery_method: selectedShipping.id,
+        delivery_address: { ...shippingAddress },
+        payment_method: selectedPayment.id,
+        product_id: checkoutItem.product.productId,
+        product_snapshot: checkoutItem.product,
+        quantity: checkoutItem.quantity,
+        subtotal, shipping_fee: shippingCost, discount, total,
+      });
+      const newOrder: OrderConfirmationData = {
+        orderId: invoiceNumber, product: checkoutItem.product, quantity: checkoutItem.quantity,
+        subtotal, shippingCost, discount, total, shippingMethod: selectedShipping,
+        paymentMethod: selectedPayment, shippingAddress: { ...shippingAddress }, createdAt: now.toISOString(),
+      };
+      removeFromCart(checkoutItem.product.productId);
+      setCheckoutItem(null); setIsConfirmModalOpen(false); setConfirmedOrder(newOrder);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : "Pesanan gagal disimpan. Silakan coba lagi.");
+    } finally { setIsSubmittingOrder(false); }
   };
 
   if (confirmedOrder) {
@@ -2319,7 +1978,7 @@ function CheckoutPage({
         </BottomActionBar>
       )}
 
-      {/* Modal Konfirmasi Pesanan Simulasi */}
+      {/* Modal Konfirmasi Pesanan */}
       <Modal
         isOpen={isConfirmModalOpen}
         onClose={() => setIsConfirmModalOpen(false)}
@@ -2327,14 +1986,15 @@ function CheckoutPage({
       >
         {checkoutItem && (
           <div className="space-y-4">
+            {orderError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{orderError}</div>}
             <div className="rounded-xl bg-[#F3F4F5] p-3 text-xs">
               <div className="flex items-center gap-1.5 font-bold text-[#212121]">
                 <Sparkles className="h-4 w-4 text-[#00AA5B]" />
-                <span>Simulasi Checkout Tokopedia</span>
+                <span>Konfirmasi Checkout Tokopedia</span>
               </div>
               <p className="mt-1 text-[11px] text-[#757575]">
                 Pastikan detail produk, pengiriman, dan metode pembayaran sudah
-                sesuai sebelum membuat pesanan simulasi.
+                sesuai sebelum menyimpan pesanan ke sistem.
               </p>
             </div>
 
@@ -2385,10 +2045,11 @@ function CheckoutPage({
                 Batal
               </SecondaryButton>
               <PrimaryButton
-                onClick={handleFinalizeSimulatedOrder}
+                onClick={handleFinalizeOrder}
+                disabled={isSubmittingOrder}
                 className="flex-1 py-2.5 text-xs"
               >
-                Konfirmasi Pesanan
+                {isSubmittingOrder ? "Menyimpan…" : "Konfirmasi Pesanan"}
               </PrimaryButton>
             </div>
           </div>
@@ -2442,114 +2103,26 @@ function AdminPage() {
   const navigate = useNavigate();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Product | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const emptyForm: ProductWriteInput = {
-    id: "", title: "", description: "", rich_text_description: "",
-    price: 0, images: "", shop_name: "", shop_city: "", shop_image: "", tokopedia_url: "",
-  };
-  const [form, setForm] = useState<ProductWriteInput>(emptyForm);
   const loadProducts = useCallback(async () => {
     setLoading(true); setError(null);
     try { setProducts(await getAllProducts()); }
-    catch (err) { setError(err instanceof Error ? err.message : "Gagal mengambil produk dari Airtable."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Gagal mengambil produk dari Supabase."); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { loadProducts(); }, [loadProducts]);
-  const startCreate = () => { setEditing(null); setForm({ ...emptyForm }); setShowForm(true); setError(null); setNotice(null); };
-  const startEdit = (product: Product) => {
-    setEditing(product);
-    setForm({
-      id: product.productId, title: product.title === "Produk Tanpa Judul" ? "" : product.title,
-      description: product.description, rich_text_description: product.richDescription,
-      price: product.price, images: product.images.join(", "),
-      shop_name: product.shopName === "Toko Terdaftar" ? "" : product.shopName,
-      shop_city: product.shopCity === "Indonesia" ? "" : product.shopCity,
-      shop_image: product.shopImage || "", tokopedia_url: product.tokopediaUrl || "",
-    });
-    setShowForm(true); setError(null); setNotice(null);
-  };
-  const setField = (key: keyof ProductWriteInput, value: string | number) => setForm((current) => ({ ...current, [key]: value }));
-  const saveProduct = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!form.id.trim() || !form.title.trim()) { setError("ID produk dan nama produk wajib diisi."); return; }
-    setSaving(true); setError(null); setNotice(null);
-    try {
-      if (editing) { await updateProduct(editing.recordId, form); setNotice("Produk berhasil diperbarui di Airtable."); }
-      else { await createProduct(form); setNotice("Produk baru berhasil ditambahkan ke Airtable."); }
-      setShowForm(false); setEditing(null); await loadProducts();
-    } catch (err) { setError(err instanceof Error ? err.message : "Gagal menyimpan produk."); }
-    finally { setSaving(false); }
-  };
-  const removeProduct = async (product: Product) => {
-    if (!window.confirm(`Hapus produk "${product.title}" dari Airtable? Tindakan ini tidak dapat dibatalkan.`)) return;
-    setDeletingId(product.recordId); setError(null); setNotice(null);
-    try {
-      await deleteProduct(product.recordId);
-      setNotice("Produk berhasil dihapus dari Airtable.");
-      setProducts((current) => current.filter((item) => item.recordId !== product.recordId));
-    } catch (err) { setError(err instanceof Error ? err.message : "Gagal menghapus produk."); }
-    finally { setDeletingId(null); }
-  };
-  const inputClass = "mt-1 w-full rounded-lg border border-[#D9DEE3] bg-white px-3 py-2.5 text-sm text-[#212121] outline-none focus:border-[#03AC0E] focus:ring-2 focus:ring-[#03AC0E]/10";
-  const labelClass = "block text-xs font-semibold text-[#424242]";
   return (
     <AppLayout>
-      <PageHeader title="Kelola Produk" onBack={() => navigate(-1)}
-        rightContent={<button type="button" onClick={() => navigate(products[0] ? `/${encodeURIComponent(products[0].productId)}` : "/")} className="rounded-lg px-2 py-2 text-xs font-semibold text-[#03AC0E]">Lihat Toko</button>} />
+      <PageHeader title="Kelola Produk" onBack={() => navigate(-1)} rightContent={<button type="button" onClick={() => navigate(products[0] ? `/${encodeURIComponent(products[0].productId)}` : "/")} className="rounded-lg px-2 py-2 text-xs font-semibold text-[#03AC0E]">Lihat Toko</button>} />
       <main className="min-h-0 flex-1 overflow-y-auto bg-[#F7F8F9] p-3">
-        <section className="mb-3 rounded-xl bg-[#03AC0E] p-4 text-white">
-          <p className="text-xs font-medium text-white/80">TOKOPEDIA SELLER CENTER</p>
-          <h2 className="mt-1 text-xl font-bold">Manajemen Produk</h2>
-          <p className="mt-1 text-xs text-white/90">Tambah, ubah, dan hapus produk langsung pada tabel Airtable.</p>
-          <div className="mt-4 flex items-end justify-between">
-            <div><p className="text-xs text-white/80">Total produk</p><p className="text-2xl font-bold">{loading ? "…" : products.length}</p></div>
-            <button type="button" onClick={loadProducts} disabled={loading} className="rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw className="mr-1 inline h-3.5 w-3.5" /> Muat ulang</button>
-          </div>
-        </section>
+        <section className="mb-3 rounded-xl bg-[#03AC0E] p-4 text-white"><p className="text-xs font-medium text-white/80">TOKOPEDIA SELLER CENTER</p><h2 className="mt-1 text-xl font-bold">Katalog Produk</h2><p className="mt-1 text-xs text-white/90">Data katalog dibaca langsung dari Supabase · tokopedia_products.</p><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-white/80">Total produk aktif</p><p className="text-2xl font-bold">{loading ? "…" : products.length}</p></div><button type="button" onClick={loadProducts} disabled={loading} className="rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw className="mr-1 inline h-3.5 w-3.5" /> Muat ulang</button></div></section>
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Mode baca saja. RLS saat ini hanya mengizinkan pembacaan katalog publik. Operasi tambah, ubah, dan hapus memerlukan autentikasi admin serta policy khusus; akses tulis publik tidak diaktifkan demi keamanan.</div>
         {error && <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</div>}
-        {notice && <div role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-xs text-green-800">{notice}</div>}
-        {showForm && <form onSubmit={saveProduct} className="mb-4 rounded-xl border border-[#E2E5E8] bg-white p-4">
-          <div className="mb-4 flex items-center justify-between"><h3 className="text-sm font-bold text-[#212121]">{editing ? "Edit Produk" : "Tambah Produk"}</h3><button type="button" onClick={() => setShowForm(false)} aria-label="Tutup formulir" className="rounded-full p-1 text-[#757575] hover:bg-gray-100"><X className="h-5 w-5" /></button></div>
-          <div className="grid grid-cols-1 gap-3">
-            <label className={labelClass}>ID Produk *<input className={inputClass} value={form.id} onChange={(e) => setField("id", e.target.value)} placeholder="PRD-001" required /></label>
-            <label className={labelClass}>Nama Produk *<input className={inputClass} value={form.title} onChange={(e) => setField("title", e.target.value)} placeholder="Nama produk" required /></label>
-            <label className={labelClass}>Harga (Rupiah) *<input className={inputClass} type="number" min="0" step="1" value={form.price} onChange={(e) => setField("price", Number(e.target.value))} required /></label>
-            <label className={labelClass}>Deskripsi<textarea className={inputClass} rows={3} value={form.description} onChange={(e) => setField("description", e.target.value)} /></label>
-            <label className={labelClass}>Rich Text Description (HTML)<textarea className={inputClass} rows={4} value={form.rich_text_description} onChange={(e) => setField("rich_text_description", e.target.value)} /></label>
-            <label className={labelClass}>URL Gambar Produk<textarea className={inputClass} rows={2} value={form.images} onChange={(e) => setField("images", e.target.value)} placeholder="URL gambar, pisahkan dengan koma" /></label>
-            <label className={labelClass}>Nama Toko<input className={inputClass} value={form.shop_name} onChange={(e) => setField("shop_name", e.target.value)} /></label>
-            <label className={labelClass}>Kota Toko<input className={inputClass} value={form.shop_city} onChange={(e) => setField("shop_city", e.target.value)} /></label>
-            <label className={labelClass}>URL Gambar Toko<input className={inputClass} type="url" value={form.shop_image} onChange={(e) => setField("shop_image", e.target.value)} /></label>
-            <label className={labelClass}>URL Tokopedia<input className={inputClass} type="url" value={form.tokopedia_url} onChange={(e) => setField("tokopedia_url", e.target.value)} /></label>
-          </div>
-          <div className="mt-4 flex gap-2">
-            <button type="button" onClick={() => setShowForm(false)} disabled={saving} className="flex-1 rounded-lg border border-[#D9DEE3] px-3 py-2.5 text-sm font-semibold text-[#424242]">Batal</button>
-            <button type="submit" disabled={saving} className="flex-1 rounded-lg bg-[#03AC0E] px-3 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? "Menyimpan…" : editing ? "Simpan Perubahan" : "Tambah Produk"}</button>
-          </div>
-        </form>}
-        <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-bold text-[#212121]">Daftar Produk Airtable</h3><button type="button" onClick={startCreate} className="inline-flex items-center gap-1 rounded-lg bg-[#03AC0E] px-3 py-2 text-xs font-bold text-white shadow-sm"><Plus className="h-4 w-4" /> Tambah</button></div>
-        {loading ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Memuat semua produk dari Airtable…</div>
-        : products.length === 0 ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Belum ada produk. Tekan Tambah untuk membuat produk pertama.</div>
-        : <div className="space-y-2">{products.map((product) => <article key={product.recordId} className="flex gap-3 rounded-xl border border-[#E6E8EB] bg-white p-3">
-          {product.images[0] ? <img src={product.images[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg bg-[#F3F4F5] object-cover" /> : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#F3F4F5] text-[#9AA0A6]"><ImageOff className="h-6 w-6" /></div>}
-          <div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-semibold text-[#212121]">{product.title}</p><p className="mt-1 text-[11px] text-[#757575]">{product.productId} · {product.shopName}</p><p className="mt-1 text-sm font-bold text-[#03AC0E]">{formatIDR(product.price)}</p>
-            <div className="mt-2 flex gap-2">
-              <button type="button" onClick={() => startEdit(product)} className="inline-flex items-center gap-1 rounded-md border border-[#D9DEE3] px-2.5 py-1.5 text-xs font-semibold text-[#424242]"><Edit2 className="h-3.5 w-3.5" /> Edit</button>
-              <button type="button" onClick={() => removeProduct(product)} disabled={deletingId === product.recordId} className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /> {deletingId === product.recordId ? "Menghapus…" : "Hapus"}</button>
-              <button type="button" onClick={() => navigate(`/${encodeURIComponent(product.productId)}`)} className="ml-auto rounded-md px-2 py-1.5 text-xs font-semibold text-[#03AC0E]">Lihat</button>
-            </div>
-          </div>
-        </article>)}</div>}
+        {loading ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Memuat produk dari Supabase…</div> : products.length === 0 ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Belum ada produk aktif pada tokopedia_products.</div> : <div className="space-y-2">{products.map((product) => <article key={product.recordId} className="flex gap-3 rounded-xl border border-[#E6E8EB] bg-white p-3">{product.images[0] ? <img src={product.images[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg bg-[#F3F4F5] object-cover" /> : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#F3F4F5] text-[#9AA0A6]"><ImageOff className="h-6 w-6" /></div>}<div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-semibold text-[#212121]">{product.title}</p><p className="mt-1 text-[11px] text-[#757575]">{product.productId} · {product.shopName}</p><p className="mt-1 text-sm font-bold text-[#03AC0E]">{formatIDR(product.price)}</p><button type="button" onClick={() => navigate(`/${encodeURIComponent(product.productId)}`)} className="mt-2 rounded-md px-2 py-1.5 text-xs font-semibold text-[#03AC0E]">Lihat detail</button></div></article>)}</div>}
       </main>
     </AppLayout>
   );
 }
-
 function NotFoundPage() {
   const navigate = useNavigate();
 
