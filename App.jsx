@@ -43,8 +43,8 @@ export const AIRTABLE_CONFIG = {
   BASE_ID: "appOesONGuXYSN08p",
   TABLE_ID: "tblZ6RekQAxXCv4zP",
   API_URL: "https://api.airtable.com/v0/appOesONGuXYSN08p/tblZ6RekQAxXCv4zP",
-  API_KEY:
-    "patxUZpDtKsIypQc2.7eadd47f151e95f802d60c4dae80c66eb7ab712b855c01f713b9bb1978675aee",
+  // Isi dengan PAT baru setelah token lama di-revoke/dirotasi.
+  API_KEY: "PASTE_NEW_AIRTABLE_PERSONAL_ACCESS_TOKEN_HERE",
 };
 
 // ============================================================================
@@ -82,6 +82,16 @@ export interface PaymentMethod {
   description: string;
 }
 
+export interface ShippingAddress {
+  recipientName: string;
+  phone: string;
+  address: string;
+  city: string;
+  province: string;
+  postalCode: string;
+  notes: string;
+}
+
 export interface OrderConfirmationData {
   orderId: string;
   product: Product;
@@ -92,6 +102,7 @@ export interface OrderConfirmationData {
   total: number;
   shippingMethod: ShippingOption;
   paymentMethod: PaymentMethod;
+  shippingAddress: ShippingAddress;
   createdAt: string;
 }
 
@@ -829,9 +840,10 @@ function ProductImageGallery({
           <img
             src={currentUrl}
             alt={title}
-            onError={() =>
-              setFailedUrls((prev) => ({ ...prev, [currentUrl]: true }))
-            }
+            onError={() => {
+              setFailedUrls((prev) => ({ ...prev, [currentUrl]: true }));
+              setActiveIndex(0);
+            }}
             className="h-full w-full object-contain transition-opacity duration-200"
           />
         ) : (
@@ -1426,6 +1438,16 @@ function OrderConfirmation({
 
         {/* Detail Pesanan */}
         <div className="mt-5 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] p-4 text-left">
+          <div className="mb-3 rounded-lg border border-[#E5E7EB] bg-white p-3 text-xs">
+            <p className="font-bold text-[#212121]">{order.shippingAddress.recipientName}</p>
+            <p className="mt-1 text-[#757575]">{order.shippingAddress.phone}</p>
+            <p className="mt-1 leading-relaxed text-[#424242]">
+              {order.shippingAddress.address}, {order.shippingAddress.city}, {order.shippingAddress.province} {order.shippingAddress.postalCode}
+            </p>
+            {order.shippingAddress.notes && (
+              <p className="mt-1 text-[#757575]">Catatan: {order.shippingAddress.notes}</p>
+            )}
+          </div>
           <div className="flex gap-3 border-b border-[#E5E7EB] pb-3">
             {order.product.images[0] ? (
               <img
@@ -1552,25 +1574,36 @@ function ProductDetailPage({
     ) {
       return fetchedDirectProduct;
     }
-    return products[0] || null;
+    return null;
   }, [products, selectedProductId, fetchedDirectProduct]);
 
   useEffect(() => {
-    if (!selectedProductId) return;
+    if (!selectedProductId || loading) return;
     const existsInList = products.some(
       (p) => p.productId === selectedProductId
     );
-    if (!existsInList && !loading) {
-      setFetchingSingle(true);
-      getProductById(selectedProductId)
-        .then((prod) => {
-          if (prod) setFetchedDirectProduct(prod);
-        })
-        .catch(() => {
-          // Biarkan fallback ke produk pertama
-        })
-        .finally(() => setFetchingSingle(false));
+    if (existsInList) {
+      setFetchingSingle(false);
+      return;
     }
+
+    let cancelled = false;
+    setFetchedDirectProduct(null);
+    setFetchingSingle(true);
+    getProductById(selectedProductId)
+      .then((prod) => {
+        if (!cancelled) setFetchedDirectProduct(prod);
+      })
+      .catch(() => {
+        if (!cancelled) setFetchedDirectProduct(null);
+      })
+      .finally(() => {
+        if (!cancelled) setFetchingSingle(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedProductId, products, loading]);
 
   const filteredProducts = useMemo(() => {
@@ -1937,12 +1970,116 @@ function ProductDetailPage({
   );
 }
 
+const ADDRESS_STORAGE_KEY = "tokopedia_mobile_shipping_address_v1";
+const ORDER_STORAGE_KEY = "tokopedia_mobile_orders_v1";
+
+const DEFAULT_SHIPPING_ADDRESS: ShippingAddress = {
+  recipientName: "",
+  phone: "",
+  address: "",
+  city: "",
+  province: "",
+  postalCode: "",
+  notes: "",
+};
+
+function ShippingAddressForm({
+  address,
+  onChange,
+}: {
+  address: ShippingAddress;
+  onChange: (nextAddress: ShippingAddress) => void;
+}) {
+  const update = (field: keyof ShippingAddress, value: string) => {
+    onChange({ ...address, [field]: value });
+  };
+
+  const fields: {
+    key: keyof ShippingAddress;
+    label: string;
+    placeholder: string;
+    required?: boolean;
+  }[] = [
+    { key: "recipientName", label: "Nama penerima", placeholder: "Nama lengkap", required: true },
+    { key: "phone", label: "Nomor telepon", placeholder: "08xxxxxxxxxx", required: true },
+    { key: "address", label: "Alamat lengkap", placeholder: "Nama jalan, gedung, nomor rumah, RT/RW", required: true },
+    { key: "city", label: "Kota/Kabupaten", placeholder: "Kota atau kabupaten", required: true },
+    { key: "province", label: "Provinsi", placeholder: "Provinsi", required: true },
+    { key: "postalCode", label: "Kode pos", placeholder: "Kode pos", required: true },
+  ];
+
+  return (
+    <section className="rounded-xl bg-white p-4 shadow-2xs">
+      <div className="mb-3 flex items-center gap-2">
+        <MapPin className="h-4 w-4 text-[#00AA5B]" />
+        <h3 className="text-sm font-bold text-[#212121]">Alamat Pengiriman</h3>
+      </div>
+      <div className="grid grid-cols-1 gap-3">
+        {fields.map((field) => (
+          <label key={field.key} className="block">
+            <span className="mb-1 block text-xs font-semibold text-[#424242]">
+              {field.label}{field.required ? " *" : ""}
+            </span>
+            <input
+              type={field.key === "phone" || field.key === "postalCode" ? "tel" : "text"}
+              inputMode={field.key === "phone" || field.key === "postalCode" ? "numeric" : "text"}
+              autoComplete={field.key === "recipientName" ? "name" : field.key === "phone" ? "tel" : "off"}
+              value={address[field.key]}
+              onChange={(event) => update(field.key, event.target.value)}
+              placeholder={field.placeholder}
+              required={field.required}
+              className="h-11 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm text-[#212121] outline-none transition focus:border-[#00AA5B] focus:ring-2 focus:ring-[#00AA5B]/10"
+            />
+          </label>
+        ))}
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-[#424242]">
+            Catatan kurir (opsional)
+          </span>
+          <textarea
+            value={address.notes}
+            onChange={(event) => update("notes", event.target.value)}
+            rows={2}
+            placeholder="Contoh: rumah pagar hitam, titip satpam"
+            className="w-full resize-y rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm text-[#212121] outline-none focus:border-[#00AA5B] focus:ring-2 focus:ring-[#00AA5B]/10"
+          />
+        </label>
+      </div>
+      <p className="mt-2 text-[11px] text-[#757575]">
+        Alamat disimpan di perangkat ini untuk checkout berikutnya.
+      </p>
+    </section>
+  );
+}
+
 function CheckoutPage({
   onBackToProduct,
 }: {
   onBackToProduct: () => void;
 }) {
-  const { checkoutItem, setCheckoutItem, showToast } = useCart();
+  const {
+    checkoutItem,
+    setCheckoutItem,
+    showToast,
+    removeFromCart,
+  } = useCart();
+
+  const [shippingAddress, setShippingAddress] = useState<ShippingAddress>(() => {
+    try {
+      const saved = localStorage.getItem(ADDRESS_STORAGE_KEY);
+      return saved ? { ...DEFAULT_SHIPPING_ADDRESS, ...JSON.parse(saved) } : DEFAULT_SHIPPING_ADDRESS;
+    } catch {
+      return DEFAULT_SHIPPING_ADDRESS;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(shippingAddress));
+    } catch {
+      // Abaikan jika penyimpanan browser tidak tersedia.
+    }
+  }, [shippingAddress]);
 
   const [selectedShipping, setSelectedShipping] = useState<ShippingOption>(
     SHIPPING_OPTIONS[0]
@@ -1976,6 +2113,26 @@ function CheckoutPage({
       showToast("Tidak ada produk yang dipilih untuk checkout");
       return;
     }
+    const requiredAddressFields: (keyof ShippingAddress)[] = [
+      "recipientName",
+      "phone",
+      "address",
+      "city",
+      "province",
+      "postalCode",
+    ];
+    const missingAddress = requiredAddressFields.some(
+      (field) => !shippingAddress[field].trim()
+    );
+    if (missingAddress) {
+      showToast("Lengkapi seluruh alamat pengiriman terlebih dahulu");
+      return;
+    }
+    const phoneDigits = shippingAddress.phone.replace(/[^0-9]/g, "");
+    if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+      showToast("Periksa kembali nomor telepon penerima");
+      return;
+    }
     if (!selectedPayment) {
       showToast("Silakan pilih metode pembayaran");
       return;
@@ -1996,8 +2153,19 @@ function CheckoutPage({
       total,
       shippingMethod: selectedShipping,
       paymentMethod: selectedPayment,
+      shippingAddress: { ...shippingAddress },
       createdAt: new Date().toISOString(),
     };
+
+    try {
+      const savedOrders = JSON.parse(localStorage.getItem(ORDER_STORAGE_KEY) || "[]");
+      localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify([newOrder, ...savedOrders]));
+    } catch {
+      // Pesanan tetap ditampilkan walaupun penyimpanan lokal gagal.
+    }
+
+    removeFromCart(checkoutItem.product.productId);
+    setCheckoutItem(null);
     setIsConfirmModalOpen(false);
     setConfirmedOrder(newOrder);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2029,7 +2197,13 @@ function CheckoutPage({
           />
         ) : (
           <>
-            {/* A. Ringkasan Produk & Quantity Selector */}
+            {/* A. Alamat Penerima */}
+            <ShippingAddressForm
+              address={shippingAddress}
+              onChange={setShippingAddress}
+            />
+
+            {/* B. Ringkasan Produk & Quantity Selector */}
             <CheckoutProductCard
               item={checkoutItem}
               onQuantityChange={handleQuantityChange}
@@ -2117,6 +2291,12 @@ function CheckoutPage({
                 <span className="text-[#757575]">Pengiriman</span>
                 <span className="font-semibold text-[#212121]">
                   {selectedShipping.name} ({formatIDR(shippingCost)})
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#757575]">Penerima</span>
+                <span className="max-w-[210px] truncate font-semibold text-[#212121]">
+                  {shippingAddress.recipientName}
                 </span>
               </div>
               <div className="flex justify-between">
