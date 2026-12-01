@@ -127,7 +127,7 @@ export default function AdminPage() {
     setForm((current) => ({ ...current, [key]: value }));
 
   if (!token) return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[#F7F8F9]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#F7F8F9]">
       <header className="flex items-center gap-3 bg-white px-4 py-3 shadow-sm">
         <button onClick={() => navigate(-1)} className="rounded-lg p-2" aria-label="Kembali"><ArrowLeft size={20}/></button>
         <h1 className="text-base font-bold text-[#212121]">Admin Tokopedia</h1>
@@ -147,12 +147,12 @@ export default function AdminPage() {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[#F7F8F9]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#F7F8F9]">
       <header className="flex items-center justify-between bg-white px-3 py-3 shadow-sm">
         <div className="flex items-center gap-2"><button onClick={() => navigate(-1)} className="rounded-lg p-2"><ArrowLeft size={19}/></button><div><h1 className="text-sm font-bold">Kelola Produk</h1><p className="text-[10px] text-[#757575]">Tokopedia Seller Center</p></div></div>
         <div className="flex gap-1"><button onClick={() => setSettingsOpen(!settingsOpen)} className="rounded-lg p-2 text-[#03AC0E]" aria-label="Pengaturan PIN"><KeyRound size={18}/></button><button onClick={logout} className="rounded-lg p-2 text-[#757575]" aria-label="Keluar"><LogOut size={18}/></button></div>
       </header>
-      <main className="min-h-0 flex-1 overflow-y-auto p-3">
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3">
         <section className="mb-3 rounded-xl bg-[#03AC0E] p-4 text-white">
           <p className="text-xs text-white/80">KATALOG SUPABASE</p><div className="mt-1 flex items-end justify-between"><div><p className="text-2xl font-bold">{products.length}</p><p className="text-xs text-white/80">Total produk · {products.filter(p => p.is_active).length} aktif</p></div><button onClick={loadProducts} disabled={loading} className="rounded-lg bg-white/15 px-3 py-2 text-xs"><RefreshCw size={13} className="mr-1 inline"/>Muat ulang</button></div>
         </section>
