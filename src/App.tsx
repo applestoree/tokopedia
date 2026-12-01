@@ -38,7 +38,7 @@ import {
   Edit2,
   Trash2,
 } from "lucide-react";
-import { createOrder, getNextProductsPage, getProducts, getAllProducts } from "./lib/tokopediaService";
+import { createOrder, getNextProductsPage, getProducts, getAllProducts, getProductById } from "./lib/tokopediaService";
 // ============================================================================
 // 2. SHARED TYPES AND UTILITIES
 // ============================================================================
@@ -2194,6 +2194,20 @@ function TokopediaCommerceApp() {
 
   return (
     <Routes>
+      <Route
+        path="/"
+        element={
+          <ProductRoute
+            products={products}
+            loading={loading}
+            loadingMore={loadingMore}
+            error={error}
+            hasMore={hasMore}
+            refetch={refetch}
+            loadMore={loadMore}
+          />
+        }
+      />
       <Route
         path="/checkout"
         element={
