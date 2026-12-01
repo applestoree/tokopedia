@@ -1,3 +1,4 @@
+import AdminPage from "./components/AdminPage";
 import React, {
   useState,
   useEffect,
@@ -2131,30 +2132,6 @@ function ProductRoute({
   );
 }
 
-function AdminPage() {
-  const navigate = useNavigate();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const loadProducts = useCallback(async () => {
-    setLoading(true); setError(null);
-    try { setProducts(await getAllProducts()); }
-    catch (err) { setError(err instanceof Error ? err.message : "Gagal mengambil produk dari Supabase."); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { loadProducts(); }, [loadProducts]);
-  return (
-    <AppLayout>
-      <PageHeader title="Kelola Produk" onBack={() => navigate(-1)} rightContent={<button type="button" onClick={() => navigate(products[0] ? `/${encodeURIComponent(products[0].productId)}` : "/")} className="rounded-lg px-2 py-2 text-xs font-semibold text-[#03AC0E]">Lihat Toko</button>} />
-      <main className="min-h-0 flex-1 overflow-y-auto bg-[#F7F8F9] p-3">
-        <section className="mb-3 rounded-xl bg-[#03AC0E] p-4 text-white"><p className="text-xs font-medium text-white/80">TOKOPEDIA SELLER CENTER</p><h2 className="mt-1 text-xl font-bold">Katalog Produk</h2><p className="mt-1 text-xs text-white/90">Data katalog dibaca langsung dari Supabase · tokopedia_products.</p><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-white/80">Total produk aktif</p><p className="text-2xl font-bold">{loading ? "…" : products.length}</p></div><button type="button" onClick={loadProducts} disabled={loading} className="rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold disabled:opacity-50"><RefreshCw className="mr-1 inline h-3.5 w-3.5" /> Muat ulang</button></div></section>
-        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Mode baca saja. RLS saat ini hanya mengizinkan pembacaan katalog publik. Operasi tambah, ubah, dan hapus memerlukan autentikasi admin serta policy khusus; akses tulis publik tidak diaktifkan demi keamanan.</div>
-        {error && <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</div>}
-        {loading ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Memuat produk dari Supabase…</div> : products.length === 0 ? <div className="rounded-xl bg-white p-6 text-center text-sm text-[#757575]">Belum ada produk aktif pada tokopedia_products.</div> : <div className="space-y-2">{products.map((product) => <article key={product.recordId} className="flex gap-3 rounded-xl border border-[#E6E8EB] bg-white p-3">{product.images[0] ? <img src={product.images[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg bg-[#F3F4F5] object-cover" /> : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#F3F4F5] text-[#9AA0A6]"><ImageOff className="h-6 w-6" /></div>}<div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-semibold text-[#212121]">{product.title}</p><p className="mt-1 text-[11px] text-[#757575]">{product.productId} · {product.shopName}</p><p className="mt-1 text-sm font-bold text-[#03AC0E]">{formatIDR(product.price)}</p><button type="button" onClick={() => navigate(`/${encodeURIComponent(product.productId)}`)} className="mt-2 rounded-md px-2 py-1.5 text-xs font-semibold text-[#03AC0E]">Lihat detail</button></div></article>)}</div>}
-      </main>
-    </AppLayout>
-  );
-}
 function NotFoundPage() {
   const navigate = useNavigate();
 
