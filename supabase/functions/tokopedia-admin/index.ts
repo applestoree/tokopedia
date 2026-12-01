@@ -19,6 +19,13 @@ async function sha256(value: string) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function hashPin(pin: string, saltHex: string) {
+  const salt = new Uint8Array((saltHex.match(/.{2}/g) || []).map((part) => parseInt(part, 16)));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, key, 256);
+  return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 function randomHex(bytes = 32) {
   const data = crypto.getRandomValues(new Uint8Array(bytes));
   return Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -76,7 +83,7 @@ Deno.serve(async (req) => {
         return json({ error: "Login dikunci sementara. Coba lagi setelah 15 menit." }, 429);
       }
 
-      const candidate = await sha256(config.pin_salt + pin);
+      const candidate = await hashPin(pin, config.pin_salt);
       if (!safeEqual(candidate, config.pin_hash)) {
         const attempts = config.locked_until ? 1 : Number(config.failed_attempts || 0) + 1;
         const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
@@ -111,7 +118,7 @@ Deno.serve(async (req) => {
       const newPin = String(body?.newPin || "");
       if (!/^\d{6}$/.test(newPin)) return json({ error: "PIN baru harus terdiri dari 6 digit." }, 400);
       const salt = randomHex(16);
-      const hash = await sha256(salt + newPin);
+      const hash = await hashPin(newPin, salt);
       const { error } = await db.from("tokopedia_admin_config").update({
         pin_salt: salt, pin_hash: hash, failed_attempts: 0, locked_until: null, updated_at: new Date().toISOString(),
       }).eq("id", 1);
