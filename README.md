@@ -34,6 +34,8 @@ Aplikasi menggunakan project Supabase `jhpbtooefyzdndstlzva` dan hanya mengakses
 
 Frontend menggunakan publishable key, bukan service-role key. RLS harus tetap aktif. Jangan pernah memasukkan service-role key ke environment frontend.
 
+Policy order saat ini menerima INSERT dari pengunjung tanpa login dengan validasi dasar. Artinya endpoint checkout publik masih dapat menerima order spam atau nilai pesanan yang dimanipulasi oleh client. Sebelum menerima transaksi produksi bernilai nyata, tambahkan rate limiting/anti-abuse serta validasi harga, stok, dan total di server. Jangan menganggap nilai total dari browser sebagai nilai pembayaran yang tervalidasi.
+
 ### Katalog dan Admin
 Halaman `/#/admin` menampilkan produk aktif dalam mode baca saja. Policy saat ini hanya mengizinkan SELECT publik. Operasi tambah, ubah, dan hapus memerlukan autentikasi admin serta RLS policy berbasis role admin. Akses tulis publik tidak diaktifkan demi keamanan.
 
