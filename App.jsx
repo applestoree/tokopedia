@@ -44,7 +44,7 @@ export const AIRTABLE_CONFIG = {
   TABLE_ID: "tblZ6RekQAxXCv4zP",
   API_URL: "https://api.airtable.com/v0/appOesONGuXYSN08p/tblZ6RekQAxXCv4zP",
   // Isi dengan PAT baru setelah token lama di-revoke/dirotasi.
-  API_KEY: "PASTE_NEW_AIRTABLE_PERSONAL_ACCESS_TOKEN_HERE",
+  API_KEY: "patxUZpDtKsIypQc2.7eadd47f151e95f802d60c4dae80c66eb7ab712b855c01f713b9bb1978675aee",
 };
 
 // ============================================================================
